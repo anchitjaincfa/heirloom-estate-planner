@@ -1,0 +1,5 @@
+# Source is kept in GitHub.
+
+node_modules
+.vercel
+.env*
