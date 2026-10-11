@@ -1,5 +1,5 @@
 // Increment CACHE whenever the app shell changes. A complete cache installs atomically.
-const CACHE = 'heirloom-shell-v1';
+const CACHE = 'heirloom-shell-v2';
 const SHELL = [
   '/',
   '/index.html',
@@ -7,7 +7,8 @@ const SHELL = [
   '/src/app.js',
   '/src/store.js',
   '/src/export.js',
-  '/manifest.webmanifest'
+  '/manifest.webmanifest',
+  '/icon.svg'
 ];
 const ALLOWED = new Set(SHELL);
 
