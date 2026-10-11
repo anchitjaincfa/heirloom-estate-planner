@@ -1,0 +1,11 @@
+{
+  "name": "Heirloom Estate Planner",
+  "short_name": "Heirloom",
+  "description": "A calm place to document an estate and make thoughtful decisions.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f3ec",
+  "theme_color": "#263e37",
+  "icons": []
+}
