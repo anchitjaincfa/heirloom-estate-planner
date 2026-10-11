@@ -134,19 +134,25 @@ async function imageBlob(file) {
 async function describeBlob(blob){if(!state.aiToken)state.aiToken=prompt('Enter the owner AI access token for this session:')||'';if(!state.aiToken)throw Error('AI token is required.');if(blob.size>2097152)throw Error('Photo is too large for AI.');const image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)});const response=await fetch('/api/describe',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.aiToken},body:JSON.stringify({image})});if(response.status===401||response.status===403)state.aiToken='';if(!response.ok)throw Error('AI suggestions unavailable ('+response.status+').');return response.json();}
 async function videoFrames(file) {
   if(file.size>150*1024*1024)throw Error('Video is too large. Try a clip under 60 seconds.');
-  const video=document.createElement('video');video.preload='metadata';video.muted=true;video.src=URL.createObjectURL(file);
-  await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(Error('This video could not be opened. Try photos instead.'));});
-  if(video.duration>60){URL.revokeObjectURL(video.src);throw Error('Use a walkthrough clip under 60 seconds.');}
-  const frames=[];
-  for(let t=0;t<video.duration&&frames.length<12;t+=Math.max(2,video.duration/12)){
-    video.currentTime=t;
-    await new Promise(resolve=>{video.onseeked=resolve;setTimeout(resolve,1500);});
-    const canvas=document.createElement('canvas'), scale=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
-    canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.75));
-    if(blob)frames.push(blob);
-  }
-  URL.revokeObjectURL(video.src);return frames;
+  const video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';
+  const url=URL.createObjectURL(file);video.src=url;video.style.display='none';document.body.append(video);
+  const wait=(event,timeout)=>new Promise((resolve,reject)=>{const onReady=()=>{clearTimeout(timer);resolve()};const timer=setTimeout(()=>{video.removeEventListener(event,onReady);reject(Error('Video could not be decoded. Try photos instead.'));},timeout);video.addEventListener(event,onReady,{once:true});});
+  try {
+    video.load();await wait('loadeddata',10000);
+    if(!Number.isFinite(video.duration)||video.duration<=0||video.duration>60)throw Error('Use a readable walkthrough clip under 60 seconds.');
+    const frames=[],step=Math.max(2,video.duration/12);
+    for(let t=0;t<video.duration&&frames.length<12;t+=step){
+      if(t>0){const ready=wait('seeked',4000);video.currentTime=Math.min(t,video.duration-0.05);await ready;}
+      if(video.readyState<2)throw Error('Video frame was not ready. Try photos instead.');
+      const canvas=document.createElement('canvas'),scale=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
+      canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
+      canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.75));
+      if(blob)frames.push(blob);
+    }
+    if(!frames.length)throw Error('No frames could be read from this video.');
+    return frames;
+  } finally {video.pause();video.remove();URL.revokeObjectURL(url);}
 }
 async function saveFiles(itemId,files){
   for(const file of files){const blobs=file.type.startsWith('video/')?await videoFrames(file):[await imageBlob(file)];
@@ -212,7 +218,24 @@ root.addEventListener('submit',async ev=>{
       await recordEvent(old?'Item edited':'Item added',item.id,item.title);
       state.modal=null;state.editing=null;await refresh();say(files.length?'Item and photos saved.':'Item saved.');
     }
-    if(form.id==='walkthrough-form'){const files=Array.from(form.querySelector('#scan-files').files||[]);if(!files.length)throw Error('Choose photos or a video.');const roomId=String(f.get('roomId'));const analyze=f.has('analyze')&&state.aiEnabled;let created=0,analyzed=0;for(const file of files){const frames=file.type.startsWith('video/')?await videoFrames(file):[await imageBlob(file)];for(const blob of frames){if(!blob)continue;created++;let suggestion=null;if(analyze&&analyzed<6){try{suggestion=await describeBlob(blob);analyzed++;}catch(error){say(error.message+' You can review frames manually.');}}const highReview=['Jewelry','Art','Collectibles'].includes(suggestion?.category);const item=await db.saveItem({estateId:state.estate.id,roomId,title:suggestion?.title||'Walkthrough frame '+created,category:categories.includes(suggestion?.category)?suggestion.category:'Other',description:suggestion?.description||'Captured from a walkthrough. Review this frame and identify its contents.',markings:suggestion?.markings||'',condition:'Unknown',qty:1,disposition:'undecided',needsAppraisal:highReview,source:suggestion?'AI suggestion — verify before relying on it':'Manual review needed'});await db.savePhoto({itemId:item.id,blob,bytes:blob.size});await recordEvent('Walkthrough frame added',item.id,item.title);}}state.modal=null;state.view='inventory';await refresh();say(created+' frames added for review.');}
+    if(form.id==='walkthrough-form'){
+      const files=Array.from(form.querySelector('#scan-files').files||[]);
+      if(!files.length)throw Error('Choose photos or a video.');
+      const roomId=String(f.get('roomId')),analyze=f.has('analyze')&&state.aiEnabled,blobs=[];
+      for(const file of files){const frames=file.type.startsWith('video/')?await videoFrames(file):[await imageBlob(file)];blobs.push(...frames.filter(Boolean));if(blobs.length>24)throw Error('Scan up to 24 frames at a time.');}
+      let created=0,attempts=0,allowAI=analyze;
+      state.modal=null;state.view='inventory';state.room=roomId;state.filter='all';state.query='';
+      try {
+        for(const blob of blobs){
+          created++;let suggestion=null;
+          if(allowAI&&attempts<6){attempts++;try{suggestion=await describeBlob(blob);}catch(error){allowAI=false;say(error.message+' Remaining frames need manual review.');}}
+          const highReview=['Jewelry','Art','Collectibles'].includes(suggestion?.category);
+          const item=await db.saveItem({estateId:state.estate.id,roomId,title:suggestion?.title||'Walkthrough frame '+created,category:categories.includes(suggestion?.category)?suggestion.category:'Other',description:suggestion?.description||'Captured from a walkthrough. Review this frame and identify its contents.',markings:suggestion?.markings||'',condition:'Unknown',qty:1,disposition:'undecided',needsAppraisal:highReview,source:suggestion?'AI suggestion — verify before relying on it':'Manual review needed'});
+          await db.savePhoto({itemId:item.id,blob,bytes:blob.size});await recordEvent('Walkthrough frame added',item.id,item.title);
+        }
+      } finally {await refresh();}
+      say(created+' frames added for review.');
+    }
     if(form.id==='comp-form'){
       const item=state.items.find(i=>i.id===state.selected);
       const comps=[...(item.comps||[]),{id:uid(),label:String(f.get('label')).trim(),price:Number(f.get('price')),url:safeUrl(String(f.get('url')||'')),date:new Date().toISOString()}];
