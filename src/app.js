@@ -107,7 +107,7 @@ async function hydrateDetail() {
   if(state.modal!=='detail'||!state.selected)return;
   const photos=await db.listPhotos(state.selected), slot=root.querySelector('#detail-photos');
   if(generation!==detailGeneration)return;
-  if(slot){slot.replaceChildren();for(const p of photos){const url=URL.createObjectURL(p.blob);const img=document.createElement('img');img.src=url;img.alt='Item photo';img.onload=()=>URL.revokeObjectURL(url);slot.append(img);}}
+  if(slot){slot.replaceChildren();for(const p of photos){const url=URL.createObjectURL(p.blob);const img=document.createElement('img');img.src=url;img.alt='Item photo';img.onload=()=>URL.revokeObjectURL(url);const wrapper=document.createElement('div');wrapper.className='detail-photo';const button=document.createElement('button');button.type='button';button.className='button button-secondary';button.textContent='Remove photo';button.dataset.photoDelete=p.id;wrapper.append(img,button);slot.append(wrapper);}}
   const claims=await db.listClaims(state.selected), box=root.querySelector('#claims');
   if(generation!==detailGeneration)return;
   if(box)box.innerHTML=claims.length?claims.map(c=>'<div class="claim-row"><strong>'+esc(state.people.find(p=>p.id===c.personId)?.name||'Family member')+'</strong><span>'+esc(c.note)+'</span></div>').join(''):'<p>No wishes recorded yet.</p>';
@@ -196,9 +196,10 @@ root.addEventListener('pointerdown',event=>{if(event.target.closest('.review-ima
 root.addEventListener('pointerup',async event=>{if(!swipeStart||!event.target.closest('.review-image'))return;const dx=event.clientX-swipeStart.x,dy=event.clientY-swipeStart.y;swipeStart=null;if(Math.abs(dx)<80||Math.abs(dx)<Math.abs(dy))return;const i=state.items.filter(x=>x.disposition==='undecided')[state.reviewIndex];if(!i)return;try{const disposition=dx>0?'keep':'haul';await db.saveItem({...i,disposition});state.lastDecision={id:i.id,previous:i.disposition||'undecided'};await recordEvent('Decision',i.id,(i.title||'Item')+' → '+labels[disposition]);await refresh();}catch(e){say(e.message||'Swipe could not be saved.');}});
 root.addEventListener('click',async ev=>{
  try {
-  const target=ev.target.closest('[data-action],[data-view],[data-room],[data-item],[data-decide],[data-filter]');
+  const target=ev.target.closest('[data-action],[data-view],[data-room],[data-item],[data-decide],[data-filter],[data-photo-delete]');
   if(!target)return;
   if(target.classList.contains('modal-backdrop') && ev.target!==target)return;
+  if(target.dataset.photoDelete){if(confirm('Remove this photo from the item?')){await db.deletePhoto(target.dataset.photoDelete);await recordEvent('Photo removed',state.selected,'An item photo was removed');await hydrateDetail();say('Photo removed.');}return;}
   if(target.dataset.action){await handleAction(target.dataset.action);return;}
   if(target.dataset.view){state.view=target.dataset.view;state.modal=null;render();return;}
   if(target.dataset.room){state.room=target.dataset.room;state.view='inventory';render();return;}
