@@ -2,7 +2,7 @@ import * as db from './store.js';
 import { exportBackup, importBackup, exportCSV, exportPrintable } from './export.js';
 
 const root = document.getElementById('app');
-const state = { estate:null, estates:[], rooms:[], items:[], people:[], events:[], view:'overview', room:'all', filter:'all', query:'', selected:null, editing:null, modal:null, reviewIndex:0, aiEnabled:false, aiToken:'', toast:'' };
+const state = { estate:null, estates:[], rooms:[], items:[], people:[], events:[], checklist:{}, lastBackup:null, lastDecision:null, view:'overview', room:'all', filter:'all', query:'', selected:null, editing:null, modal:null, reviewIndex:0, aiEnabled:false, aiToken:'', toast:'' };
 const categories = ['Furniture','Art','Jewelry','Collectibles','Books','Kitchen','Clothing','Electronics','Tools','Documents','Other'];
 const conditions = ['Unknown','Excellent','Good','Fair','Poor'];
 const dispositions = ['undecided','keep','sell','donate','recycle','haul'];
@@ -18,8 +18,8 @@ async function refresh() {
   state.estate = state.estates.find(x=>x.id===selectedId) || state.estates[0] || null;
   if (state.estate) {
     localStorage.setItem('estate-id',state.estate.id);
-    [state.rooms,state.items,state.people,state.events] = await Promise.all([db.listRooms(state.estate.id),db.listItems(state.estate.id),db.listPeople(state.estate.id),db.listEvents(state.estate.id)]);
-  } else { state.rooms=[]; state.items=[]; state.people=[]; state.events=[]; }
+    [state.rooms,state.items,state.people,state.events,state.checklist,state.lastBackup] = await Promise.all([db.listRooms(state.estate.id),db.listItems(state.estate.id),db.listPeople(state.estate.id),db.listEvents(state.estate.id),db.getSetting('checklist:'+state.estate.id),db.getSetting('lastBackup:'+state.estate.id)]);state.checklist=state.checklist||{};
+  } else { state.rooms=[]; state.items=[]; state.people=[]; state.events=[]; state.checklist={}; }
   render();
 }
 const roomName = id => state.rooms.find(x=>x.id===id)?.name || 'Unassigned';
@@ -29,7 +29,7 @@ function shell(content) {
   const e=state.estate;
   root.innerHTML = '<div class="shell"><aside class="sidebar"><a class="brand" href="#" data-view="overview"><span class="brand-mark">✦</span><span>Heirloom<small>Estate planner</small></span></a><div class="sidebar-caption">WORKSPACE</div><nav aria-label="Main navigation">'+
     [['overview','Overview','⌂'],['inventory','Inventory','▦'],['review','Decision desk','◇'],['family','Family','♧'],['plan','Plan & export','☷']].map(([v,n,icon])=>'<button class="nav-link '+(state.view===v?'active':'')+'" data-view="'+v+'"><span aria-hidden="true">'+icon+'</span>'+n+'</button>').join('')+
-    '</nav><div class="sidebar-foot"><span class="privacy-dot"></span> Stored on this device<br><small>Back up your work regularly.</small></div></aside><div class="main"><header class="topbar"><div class="breadcrumb">ESTATE / <strong>'+esc(e?.name||'New estate')+'</strong></div><div class="top-actions"><select id="estate-switch" aria-label="Switch estate">'+state.estates.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===e?.id?'selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select><button class="button button-secondary" data-action="new-estate">New estate</button><span class="local-pill">● Local first</span><button class="button button-secondary" data-action="backup">Back up</button></div></header><main id="main-content" class="content" tabindex="-1">'+content+'</main></div></div>'+
+    '</nav><div class="sidebar-foot"><span class="privacy-dot"></span> Stored on this device<br><small>Back up your work regularly.</small></div></aside><div class="main"><header class="topbar"><div class="breadcrumb">ESTATE / <strong>'+esc(e?.name||'New estate')+'</strong></div><div class="top-actions"><select id="estate-switch" aria-label="Switch estate">'+state.estates.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===e?.id?'selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select><button class="button button-secondary" data-action="new-estate">New estate</button>'+(state.lastDecision?'<button class="button button-secondary" data-action="undo-decision">Undo choice</button>':'')+'<span class="local-pill">● Local first</span><button class="button button-secondary" data-action="backup">Back up</button></div></header><main id="main-content" class="content" tabindex="-1">'+content+'</main></div></div>'+
     (state.modal?modalHtml():'');
 }
 function empty() {
@@ -79,7 +79,7 @@ function family() {
     (state.people.length?'<div class="grid people-grid">'+state.people.map(p=>'<div class="card person-card"><span class="avatar">'+esc((p.name||'?').slice(0,1).toUpperCase())+'</span><div><strong>'+esc(p.name)+'</strong><small>'+esc(p.relation||'Family member')+'</small></div></div>').join('')+'</div>':'<div class="empty-state"><div class="empty-icon">♧</div><h3>Start with the people involved</h3><p>Add names so you can record wishes and claims on individual items.</p><button class="button button-primary" data-action="add-person">Add a person</button></div>'));
 }
 function plan() {
-  shell('<section class="page-heading"><div><div class="eyebrow">THE PLAN</div><h1>Turn decisions into next steps.</h1><p>Download clear lists, make a safe backup, and contact a service when you are ready.</p></div></section><div class="stat-grid">'+dispositions.filter(x=>x!=='undecided').map(d=>'<button class="stat" data-filter="'+d+'"><span>'+labels[d]+'</span><strong>'+count(d)+'</strong><span class="stat-arrow">↗</span></button>').join('')+'</div><section class="section-heading"><div><div class="eyebrow">YOUR RECORDS</div><h2>Export & backup</h2></div></section><div class="grid export-grid"><div class="card export-card"><span class="export-icon">⇩</span><h3>Complete backup</h3><p>Download your estate data and photos. Save this file somewhere safe; this device is the only copy until you do.</p><button class="button button-primary" data-action="backup">Download backup</button></div><div class="card export-card"><span class="export-icon">▤</span><h3>Spreadsheet</h3><p>Share a sortable inventory of rooms, items, decisions, and notes.</p><button class="button button-secondary" data-action="csv">Download CSV</button></div><div class="card export-card"><span class="export-icon">▣</span><h3>Printable report</h3><p>Review with family or bring a list to an estate sale professional.</p><button class="button button-secondary" data-action="print">Open report</button></div></div><div class="card restore-card"><div><h3>Restore a backup</h3><p>Import a backup file from this app. Existing estates stay intact.</p></div><label class="button button-secondary">Choose backup<input id="restore-input" type="file" accept=".json,.zip,application/json,application/zip" hidden></label></div><section class="section-heading"><div><div class="eyebrow">HANDOFFS</div><h2>When you need help</h2></div></section><div class="grid steps"><div class="card step"><span>01</span><strong>Get an expert opinion</strong><p>For art, jewelry, coins, signed pieces and anything uncertain, seek a qualified local appraiser before deciding.</p></div><div class="card step"><span>02</span><strong>Arrange donation</strong><p>Use your donation list to contact a local charity and confirm what it accepts.</p></div><div class="card step"><span>03</span><strong>Arrange cleanout</strong><p>Call a licensed local provider for remaining items. Confirm any affiliate terms before recommending one.</p><a class="text-link" href="tel:18004684685">Call 1-800-GOT-JUNK →</a></div></div><div class="notice">Activity: '+(state.events.length?state.events.slice(-5).reverse().map(e=>esc(e.action)+' · '+esc(e.detail)).join(' / '):'No decisions recorded yet')+'. This is an organizing tool, not an appraisal, tax, or legal service. Confirm ownership and professional requirements before transferring property.</div>');
+  shell('<section class="page-heading"><div><div class="eyebrow">THE PLAN</div><h1>Turn decisions into next steps.</h1><p>Download clear lists, make a safe backup, and contact a service when you are ready.</p></div></section><div class="stat-grid">'+dispositions.filter(x=>x!=='undecided').map(d=>'<button class="stat" data-filter="'+d+'"><span>'+labels[d]+'</span><strong>'+count(d)+'</strong><span class="stat-arrow">↗</span></button>').join('')+'</div><section class="section-heading"><div><div class="eyebrow">A SIMPLE CHECKLIST</div><h2>Move at your own pace</h2></div></section><div class="card checklist">'+[['authority','Confirm who can make decisions'],['protect','Set aside documents, medication and valuables'],['inventory','Photograph each room'],['family','Record family wishes'],['appraisal','Get expert review for uncertain items'],['backup','Save a full backup'],['handoff','Plan sale, donation and cleanout']].map(([key,label])=>'<label class="check-field"><input type="checkbox" data-checklist="'+key+'" '+(state.checklist[key]?'checked':'')+'> '+label+'</label>').join('')+'</div><div id="storage-health" class="notice"></div><section class="section-heading"><div><div class="eyebrow">YOUR RECORDS</div><h2>Export & backup</h2></div></section><div class="grid export-grid"><div class="card export-card"><span class="export-icon">⇩</span><h3>Complete backup</h3><p>Download your estate data and photos. Save this file somewhere safe; this device is the only copy until you do.</p><button class="button button-primary" data-action="backup">Download backup</button></div><div class="card export-card"><span class="export-icon">▤</span><h3>Spreadsheet</h3><p>Share a sortable inventory of rooms, items, decisions, and notes.</p><button class="button button-secondary" data-action="csv">Download CSV</button></div><div class="card export-card"><span class="export-icon">▣</span><h3>Printable report</h3><p>Review with family or bring a list to an estate sale professional.</p><button class="button button-secondary" data-action="print">Open report</button></div></div><div class="card restore-card"><div><h3>Restore a backup</h3><p>Import a backup file from this app. Existing estates stay intact.</p></div><label class="button button-secondary">Choose backup<input id="restore-input" type="file" accept=".json,application/json" hidden></label></div><section class="section-heading"><div><div class="eyebrow">HANDOFFS</div><h2>When you need help</h2></div></section><div class="grid steps"><div class="card step"><span>01</span><strong>Get an expert opinion</strong><p>For art, jewelry, coins, signed pieces and anything uncertain, seek a qualified local appraiser before deciding.</p></div><div class="card step"><span>02</span><strong>Arrange donation</strong><p>Use your donation list to contact a local charity and confirm what it accepts.</p></div><div class="card step"><span>03</span><strong>Arrange cleanout</strong><p>Call a licensed local provider for remaining items. Confirm any affiliate terms before recommending one.</p><a class="text-link" href="tel:18004684685">Call 1-800-GOT-JUNK →</a></div></div><div class="notice">Activity: '+(state.events.length?state.events.slice(-5).reverse().map(e=>esc(e.action)+' · '+esc(e.detail)).join(' / '):'No decisions recorded yet')+'. This is an organizing tool, not an appraisal, tax, or legal service. Confirm ownership and professional requirements before transferring property.</div>');
 }
 function detail(i) {
   const comps=Array.isArray(i.comps)?i.comps:[];
@@ -107,7 +107,7 @@ async function hydrateDetail() {
   if(state.modal!=='detail'||!state.selected)return;
   const photos=await db.listPhotos(state.selected), slot=root.querySelector('#detail-photos');
   if(generation!==detailGeneration)return;
-  if(slot){slot.replaceChildren();for(const p of photos){const url=URL.createObjectURL(p.blob);const img=document.createElement('img');img.src=url;img.alt='Item photo';img.onload=()=>URL.revokeObjectURL(url);slot.append(img);}}
+  if(slot){slot.replaceChildren();for(const p of photos){const url=URL.createObjectURL(p.blob);const img=document.createElement('img');img.src=url;img.alt='Item photo';img.onload=()=>URL.revokeObjectURL(url);const wrapper=document.createElement('div');wrapper.className='detail-photo';const button=document.createElement('button');button.type='button';button.className='button button-secondary';button.textContent='Remove photo';button.dataset.photoDelete=p.id;wrapper.append(img,button);slot.append(wrapper);}}
   const claims=await db.listClaims(state.selected), box=root.querySelector('#claims');
   if(generation!==detailGeneration)return;
   if(box)box.innerHTML=claims.length?claims.map(c=>'<div class="claim-row"><strong>'+esc(state.people.find(p=>p.id===c.personId)?.name||'Family member')+'</strong><span>'+esc(c.note)+'</span></div>').join(''):'<p>No wishes recorded yet.</p>';
@@ -118,12 +118,13 @@ function render(){
   if(state.view==='inventory')inventory();
   if(state.view==='review')review();
   if(state.view==='family')family();
-  if(state.view==='plan')plan();
+  if(state.view==='plan'){plan();hydratePlan();}
   document.body.classList.toggle('modal-open',!!state.modal);
   root.querySelector('.shell')?.toggleAttribute('inert',!!state.modal);
   if(state.modal){root.querySelector('.modal h2')?.setAttribute('id','dialog-title');root.querySelector('.modal')?.setAttribute('aria-labelledby','dialog-title');queueMicrotask(()=>root.querySelector('.modal input:not([type="hidden"]),.modal select,.modal textarea,.modal button')?.focus());}
   if(state.modal==='detail')hydrateDetail();
 }
+async function hydratePlan(){const el=root.querySelector('#storage-health');if(!el)return;let storage='Storage estimate unavailable';try{const q=await navigator.storage?.estimate?.();if(q?.quota)storage='Using '+Math.round((q.usage||0)/1048576)+' MB of about '+Math.round(q.quota/1048576)+' MB available on this device';}catch{}if(el.isConnected)el.textContent=storage+'. Last full backup: '+(state.lastBackup?new Date(state.lastBackup).toLocaleString():'never')+'. Browser storage can be cleared; keep a copy elsewhere.';}
 async function imageBlob(file) {
   const bitmap=await createImageBitmap(file);
   const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
@@ -131,27 +132,42 @@ async function imageBlob(file) {
   canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close?.();
   return new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.78));
 }
-async function describeBlob(blob){if(!state.aiToken)state.aiToken=prompt('Enter the owner AI access token for this session:')||'';if(!state.aiToken)throw Error('AI token is required.');if(blob.size>2097152)throw Error('Photo is too large for AI.');const image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)});const response=await fetch('/api/describe',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.aiToken},body:JSON.stringify({image})});if(!response.ok)throw Error('AI suggestions unavailable ('+response.status+').');return response.json();}
+async function describeBlob(blob){if(!state.aiToken)state.aiToken=prompt('Enter the owner AI access token for this session:')||'';if(!state.aiToken)throw Error('AI token is required.');if(blob.size>2097152)throw Error('Photo is too large for AI.');const image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)});const response=await fetch('/api/describe',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.aiToken},body:JSON.stringify({image})});if(response.status===401||response.status===403)state.aiToken='';if(!response.ok)throw Error('AI suggestions unavailable ('+response.status+').');return response.json();}
 async function videoFrames(file) {
   if(file.size>150*1024*1024)throw Error('Video is too large. Try a clip under 60 seconds.');
-  const video=document.createElement('video');video.preload='metadata';video.muted=true;video.src=URL.createObjectURL(file);
-  await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(Error('This video could not be opened. Try photos instead.'));});
-  if(video.duration>60){URL.revokeObjectURL(video.src);throw Error('Use a walkthrough clip under 60 seconds.');}
-  const frames=[];
-  for(let t=0;t<video.duration&&frames.length<12;t+=Math.max(2,video.duration/12)){
-    video.currentTime=t;
-    await new Promise(resolve=>{video.onseeked=resolve;setTimeout(resolve,1500);});
-    const canvas=document.createElement('canvas'), scale=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
-    canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.75));
-    if(blob)frames.push(blob);
-  }
-  URL.revokeObjectURL(video.src);return frames;
+  const video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='metadata';
+  const url=URL.createObjectURL(file);video.src=url;video.style.display='none';document.body.append(video);
+  const wait=(event,timeout)=>new Promise((resolve,reject)=>{
+    const cleanup=()=>{clearTimeout(timer);video.removeEventListener(event,onReady);video.removeEventListener('error',onError)};
+    const onReady=()=>{cleanup();resolve()},onError=()=>{cleanup();reject(Error('This video format could not be read. Try photos instead.'))};
+    const timer=setTimeout(()=>{cleanup();reject(Error('Video took too long to decode. Try photos instead.'));},timeout);
+    video.addEventListener(event,onReady,{once:true});video.addEventListener('error',onError,{once:true});
+  });
+  try {
+    const metadata=wait('loadedmetadata',10000);video.load();await metadata;
+    const duration=Number.isFinite(video.duration)?video.duration:(video.seekable.length?video.seekable.end(0):NaN);
+    if(!Number.isFinite(duration)||duration<=0||duration>60)throw Error('Use a readable walkthrough clip under 60 seconds.');
+    const frames=[],step=Math.max(2,duration/12);
+    for(let t=0;t<duration&&frames.length<12;t+=step){
+      try {const ready=wait('seeked',5000);video.currentTime=Math.min(Math.max(t,0.05),duration-0.01);await ready;}
+      catch(error){if(frames.length)continue;throw error;}
+      if(video.readyState<2)continue;
+      const canvas=document.createElement('canvas'),scale=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
+      canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
+      canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.75));
+      if(blob)frames.push(blob);
+    }
+    if(!frames.length)throw Error('No frames could be read from this video.');
+    return frames;
+  } finally {video.pause();video.remove();URL.revokeObjectURL(url);}
 }
 async function saveFiles(itemId,files){
-  for(const file of files){const blobs=file.type.startsWith('video/')?await videoFrames(file):[await imageBlob(file)];
-    for(const blob of blobs)if(blob)await db.savePhoto({itemId,blob,width:0,height:0,bytes:blob.size,createdAt:new Date().toISOString()});
-  }
+  const blobs=[];
+  for(const file of files)blobs.push(...(file.type.startsWith('video/')?await videoFrames(file):[await imageBlob(file)]).filter(Boolean));
+  const saved=[];
+  try{for(const blob of blobs)saved.push(await db.savePhoto({itemId,blob,width:0,height:0,bytes:blob.size,createdAt:new Date().toISOString()}));}
+  catch(error){await Promise.all(saved.map(p=>db.deletePhoto(p.id).catch(()=>{})));throw error;}
 }
 async function download(value,name,type){
   const blob=value instanceof Blob?value:new Blob([value],{type});
@@ -168,40 +184,43 @@ async function handleAction(action) {
   if(action==='skip'){state.reviewIndex=(state.reviewIndex+1)%Math.max(1,state.items.filter(i=>i.disposition==='undecided').length);render();}
   if(action==='add-comp'){state.modal='comp';render();}
   if(action==='add-claim'){state.modal='claim';render();}
+  if(action==='undo-decision'){const last=state.lastDecision;if(!last)return;const item=state.items.find(i=>i.id===last.id);state.lastDecision=null;if(item){await db.saveItem({...item,disposition:last.previous});await recordEvent('Decision undone',item.id,item.title||'Item');await refresh();say('Previous choice restored.');}}
   if(action==='describe-image'){const file=root.querySelector('#item-files')?.files?.[0];if(!file||!file.type.startsWith('image/'))return say('Choose a photo first.');const suggestion=await describeBlob(await imageBlob(file));for(const key of ['title','description','markings']){const field=root.querySelector('[name="'+key+'"]');if(field&&!field.value.trim()&&typeof suggestion[key]==='string')field.value=suggestion[key];}const category=root.querySelector('[name="category"]');if(category&&suggestion.category&&categories.includes(suggestion.category))category.value=suggestion.category;say('AI suggestions added to empty fields. Review them before saving.');}
-  if(action==='delete-item'){if(confirm('Delete this item and its photos? This cannot be undone.')){await db.deleteItem(state.selected);state.modal=null;await refresh();say('Item deleted.');}}
-  if(action==='backup'){if(!state.estate)return say('Create an estate first.');const file=await exportBackup(state.estate.id,{onWarning:message=>say(message)});await download(file,file.name,'application/json');await db.setSetting('lastBackup',new Date().toISOString());say('Backup downloaded. Store it somewhere safe.');}
+  if(action==='delete-item'){if(confirm('Delete this item and its photos? This cannot be undone.')){const removed=state.items.find(i=>i.id===state.selected);await db.deleteItem(state.selected);await recordEvent('Item deleted',null,removed?.title||'Item');state.modal=null;await refresh();say('Item deleted.');}}
+  if(action==='backup'){if(!state.estate)return say('Create an estate first.');const file=await exportBackup(state.estate.id,{onWarning:message=>say(message)});await download(file,file.name,'application/json');await db.setSetting('lastBackup:'+state.estate.id,new Date().toISOString());state.lastBackup=new Date().toISOString();say('Backup downloaded. Store it somewhere safe.');}
   if(action==='csv'){const csv=await exportCSV(state.estate.id);await download(csv,csv.name,'text/csv');}
   if(action==='print'){const w=window.open('','_blank');if(!w){say('Allow popups to open the report.');return;}const file=await exportPrintable(state.estate.id);const html=await file.text();w.document.write('<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">'+html);w.document.close();}
 }
 let swipeStart=null;
 root.addEventListener('pointerdown',event=>{if(event.target.closest('.review-image'))swipeStart={x:event.clientX,y:event.clientY};});
-root.addEventListener('pointerup',async event=>{if(!swipeStart||!event.target.closest('.review-image'))return;const dx=event.clientX-swipeStart.x,dy=event.clientY-swipeStart.y;swipeStart=null;if(Math.abs(dx)<80||Math.abs(dx)<Math.abs(dy))return;const i=state.items.filter(x=>x.disposition==='undecided')[state.reviewIndex];if(!i)return;try{const disposition=dx>0?'keep':'haul';await db.saveItem({...i,disposition});await recordEvent('Decision',i.id,(i.title||'Item')+' → '+labels[disposition]);await refresh();}catch(e){say(e.message||'Swipe could not be saved.');}});
+root.addEventListener('pointerup',async event=>{if(!swipeStart||!event.target.closest('.review-image'))return;const dx=event.clientX-swipeStart.x,dy=event.clientY-swipeStart.y;swipeStart=null;if(Math.abs(dx)<80||Math.abs(dx)<Math.abs(dy))return;const i=state.items.filter(x=>x.disposition==='undecided')[state.reviewIndex];if(!i)return;try{const disposition=dx>0?'keep':'haul';await db.saveItem({...i,disposition});state.lastDecision={id:i.id,previous:i.disposition||'undecided'};await recordEvent('Decision',i.id,(i.title||'Item')+' → '+labels[disposition]);await refresh();}catch(e){say(e.message||'Swipe could not be saved.');}});
 root.addEventListener('click',async ev=>{
  try {
-  const target=ev.target.closest('[data-action],[data-view],[data-room],[data-item],[data-decide],[data-filter]');
+  const target=ev.target.closest('[data-action],[data-view],[data-room],[data-item],[data-decide],[data-filter],[data-photo-delete]');
   if(!target)return;
   if(target.classList.contains('modal-backdrop') && ev.target!==target)return;
+  if(target.dataset.photoDelete){if(confirm('Remove this photo from the item?')){await db.deletePhoto(target.dataset.photoDelete);await recordEvent('Photo removed',state.selected,'An item photo was removed');await hydrateDetail();say('Photo removed.');}return;}
   if(target.dataset.action){await handleAction(target.dataset.action);return;}
   if(target.dataset.view){state.view=target.dataset.view;state.modal=null;render();return;}
   if(target.dataset.room){state.room=target.dataset.room;state.view='inventory';render();return;}
   if(target.dataset.filter){state.filter=target.dataset.filter;state.view='inventory';render();return;}
   if(target.dataset.item){state.selected=target.dataset.item;state.modal='detail';render();return;}
-  if(target.dataset.decide){const i=state.items.find(x=>x.id===target.dataset.id);if(!i)return say('Item no longer exists.');await db.saveItem({...i,disposition:target.dataset.decide});await recordEvent('Decision',i.id,(i.title||'Item')+' → '+labels[target.dataset.decide]);await refresh();if(state.modal==='detail'){state.selected=i.id;state.modal='detail';render();}return;}
+  if(target.dataset.decide){const i=state.items.find(x=>x.id===target.dataset.id);if(!i)return say('Item no longer exists.');await db.saveItem({...i,disposition:target.dataset.decide});state.lastDecision={id:i.id,previous:i.disposition||'undecided'};await recordEvent('Decision',i.id,(i.title||'Item')+' → '+labels[target.dataset.decide]);await refresh();if(state.modal==='detail'){state.selected=i.id;state.modal='detail';render();}return;}
  } catch(error){say(error.message||'Action failed.');}
 });
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.modal){state.modal=null;render();root.querySelector('#main-content')?.focus();}});
 root.addEventListener('input',ev=>{if(ev.target.id==='search'&&!ev.isComposing){state.query=ev.target.value;const pos=ev.target.selectionStart;inventory();const field=root.querySelector('#search');field?.focus();field?.setSelectionRange(pos,pos);}});
 root.addEventListener('change',async ev=>{
-  if(ev.target.id==='estate-switch'){localStorage.setItem('estate-id',ev.target.value);state.room='all';state.filter='all';state.reviewIndex=0;state.modal=null;state.view='overview';await refresh();}
+  if(ev.target.dataset.checklist){state.checklist[ev.target.dataset.checklist]=ev.target.checked;await db.setSetting('checklist:'+state.estate.id,state.checklist);return;}
+  if(ev.target.id==='estate-switch'){localStorage.setItem('estate-id',ev.target.value);state.room='all';state.filter='all';state.query='';state.reviewIndex=0;state.lastDecision=null;state.modal=null;state.view='overview';await refresh();}
   if(ev.target.id==='room-filter'){state.room=ev.target.value;render();}
   if(ev.target.id==='status-filter'){state.filter=ev.target.value;render();}
-  if(ev.target.id==='restore-input'&&ev.target.files[0]){try{const imported=await importBackup(ev.target.files[0],{onWarning:message=>say(message)});localStorage.setItem('estate-id',imported.id);state.room='all';state.filter='all';state.view='overview';state.modal=null;await refresh();say('Backup restored.');}catch(e){say('Restore failed: '+e.message);}finally{ev.target.value='';}}
+  if(ev.target.id==='restore-input'&&ev.target.files[0]){try{const imported=await importBackup(ev.target.files[0],{onWarning:message=>say(message)});localStorage.setItem('estate-id',imported.id);state.room='all';state.filter='all';state.query='';state.reviewIndex=0;state.lastDecision=null;state.view='overview';state.modal=null;await refresh();say('Backup restored.');}catch(e){say('Restore failed: '+e.message);}finally{ev.target.value='';}}
 });
 root.addEventListener('submit',async ev=>{
-  ev.preventDefault();const form=ev.target, f=new FormData(form);
+  ev.preventDefault();const form=ev.target, f=new FormData(form);const submitButton=form.querySelector('button[type="submit"],button:not([type])');if(submitButton?.disabled)return;if(submitButton)submitButton.disabled=true;
   try {
-    if(form.id==='estate-form'){const e=await db.saveEstate({name:String(f.get('name')).trim(),executorName:String(f.get('executorName')||'').trim()});localStorage.setItem('estate-id',e.id);state.modal=null;state.view='overview';await refresh();}
+    if(form.id==='estate-form'){const e=await db.saveEstate({name:String(f.get('name')).trim(),executorName:String(f.get('executorName')||'').trim()});localStorage.setItem('estate-id',e.id);state.room='all';state.filter='all';state.query='';state.reviewIndex=0;state.lastDecision=null;state.modal=null;state.view='overview';await refresh();}
     if(form.id==='room-form'){await db.saveRoom({estateId:state.estate.id,name:String(f.get('name')).trim()});state.modal=null;await refresh();}
     if(form.id==='person-form'){await db.savePerson({estateId:state.estate.id,name:String(f.get('name')).trim(),relation:String(f.get('relation')||'').trim()});state.modal=null;await refresh();}
     if(form.id==='item-form'){
@@ -212,14 +231,31 @@ root.addEventListener('submit',async ev=>{
       await recordEvent(old?'Item edited':'Item added',item.id,item.title);
       state.modal=null;state.editing=null;await refresh();say(files.length?'Item and photos saved.':'Item saved.');
     }
-    if(form.id==='walkthrough-form'){const files=Array.from(form.querySelector('#scan-files').files||[]);if(!files.length)throw Error('Choose photos or a video.');const roomId=String(f.get('roomId'));const analyze=f.has('analyze')&&state.aiEnabled;let created=0,analyzed=0;for(const file of files){const frames=file.type.startsWith('video/')?await videoFrames(file):[await imageBlob(file)];for(const blob of frames){if(!blob)continue;created++;let suggestion=null;if(analyze&&analyzed<6){try{suggestion=await describeBlob(blob);analyzed++;}catch(error){say(error.message+' You can review frames manually.');}}const highReview=['Jewelry','Art','Collectibles'].includes(suggestion?.category);const item=await db.saveItem({estateId:state.estate.id,roomId,title:suggestion?.title||'Walkthrough frame '+created,category:categories.includes(suggestion?.category)?suggestion.category:'Other',description:suggestion?.description||'Captured from a walkthrough. Review this frame and identify its contents.',markings:suggestion?.markings||'',condition:'Unknown',qty:1,disposition:'undecided',needsAppraisal:highReview,source:suggestion?'AI suggestion — verify before relying on it':'Manual review needed'});await db.savePhoto({itemId:item.id,blob,bytes:blob.size});await recordEvent('Walkthrough frame added',item.id,item.title);}}state.modal=null;state.view='inventory';await refresh();say(created+' frames added for review.');}
+    if(form.id==='walkthrough-form'){
+      const files=Array.from(form.querySelector('#scan-files').files||[]);
+      if(!files.length)throw Error('Choose photos or a video.');
+      const roomId=String(f.get('roomId')),analyze=f.has('analyze')&&state.aiEnabled,blobs=[];
+      let skipped=0;for(const file of files){try{const frames=file.type.startsWith('video/')?await videoFrames(file):[await imageBlob(file)];blobs.push(...frames.filter(Boolean));if(blobs.length>24)throw Error('Scan up to 24 frames at a time.');}catch(error){skipped++;say(error.message||'A file could not be read.');}}if(!blobs.length)throw Error('No usable photos or video frames were found.');
+      let created=0,attempts=0,allowAI=analyze;
+      state.modal=null;state.view='inventory';state.room=roomId;state.filter='all';state.query='';
+      try {
+        for(const blob of blobs){
+          created++;let suggestion=null;
+          if(allowAI&&attempts<6){attempts++;try{suggestion=await describeBlob(blob);}catch(error){allowAI=false;say(error.message+' Remaining frames need manual review.');}}
+          const highReview=['Jewelry','Art','Collectibles'].includes(suggestion?.category);
+          const item=await db.saveItem({estateId:state.estate.id,roomId,title:suggestion?.title||'Walkthrough frame '+created,category:categories.includes(suggestion?.category)?suggestion.category:'Other',description:suggestion?.description||'Captured from a walkthrough. Review this frame and identify its contents.',markings:suggestion?.markings||'',condition:'Unknown',qty:1,disposition:'undecided',needsAppraisal:highReview,source:suggestion?'AI suggestion — verify before relying on it':'Manual review needed'});
+          await db.savePhoto({itemId:item.id,blob,bytes:blob.size});await recordEvent('Walkthrough frame added',item.id,item.title);
+        }
+      } finally {await refresh();}
+      say(created+' frames added for review.'+(skipped?' '+skipped+' files were skipped.':''));
+    }
     if(form.id==='comp-form'){
       const item=state.items.find(i=>i.id===state.selected);
       const comps=[...(item.comps||[]),{id:uid(),label:String(f.get('label')).trim(),price:Number(f.get('price')),url:safeUrl(String(f.get('url')||'')),date:new Date().toISOString()}];
       await db.saveItem({...item,comps});await recordEvent('Comparable sale added',item.id,String(f.get('label')).trim());state.modal='detail';await refresh();state.modal='detail';render();
     }
     if(form.id==='claim-form'){await db.saveClaim({itemId:state.selected,personId:String(f.get('personId')),note:String(f.get('note')).trim(),estateId:state.estate.id});await recordEvent('Family wish added',state.selected,'A family member recorded a wish');state.modal='detail';render();}
-  } catch(e){say(e.message||'Something went wrong. Please try again.');form.querySelector('button[type="submit"],button:not([type])')?.removeAttribute('disabled');}
+  } catch(e){say(e.message||'Something went wrong. Please try again.');}finally{if(submitButton)submitButton.disabled=false;}
 });
 async function init(){
   try {await db.init();await refresh();if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});navigator.storage?.persist?.();

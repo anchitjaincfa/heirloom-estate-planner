@@ -1,5 +1,5 @@
 // Increment CACHE whenever the app shell changes. A complete cache installs atomically.
-const CACHE = 'heirloom-shell-v2';
+const CACHE = 'heirloom-shell-v3';
 const SHELL = [
   '/',
   '/index.html',

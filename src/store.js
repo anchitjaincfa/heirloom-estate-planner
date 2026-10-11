@@ -151,7 +151,8 @@ function linkedDelete(id, kind) {
       const removeItem = async itemId => {
         await deleteByIndex(stores.photos, 'itemId', itemId);
         await deleteByIndex(stores.claims, 'itemId', itemId);
-        await deleteByIndex(stores.events, 'itemId', itemId);
+        const linkedEvents = await requestResult(stores.events.index('itemId').getAll(itemId));
+        for (const event of linkedEvents) stores.events.put({ ...event, itemId: null, updatedAt: new Date().toISOString() });
         stores.items.delete(itemId);
       };
       if (kind === 'estate') {
