@@ -138,7 +138,7 @@ async function videoFrames(file) {
   const url=URL.createObjectURL(file);video.src=url;video.style.display='none';document.body.append(video);
   const wait=(event,timeout)=>new Promise((resolve,reject)=>{const onReady=()=>{clearTimeout(timer);resolve()};const timer=setTimeout(()=>{video.removeEventListener(event,onReady);reject(Error('Video could not be decoded. Try photos instead.'));},timeout);video.addEventListener(event,onReady,{once:true});});
   try {
-    video.load();await wait('loadeddata',10000);
+    const ready=wait('loadeddata',10000);video.load();await ready;
     if(!Number.isFinite(video.duration)||video.duration<=0||video.duration>60)throw Error('Use a readable walkthrough clip under 60 seconds.');
     const frames=[],step=Math.max(2,video.duration/12);
     for(let t=0;t<video.duration&&frames.length<12;t+=step){
@@ -155,9 +155,11 @@ async function videoFrames(file) {
   } finally {video.pause();video.remove();URL.revokeObjectURL(url);}
 }
 async function saveFiles(itemId,files){
-  for(const file of files){const blobs=file.type.startsWith('video/')?await videoFrames(file):[await imageBlob(file)];
-    for(const blob of blobs)if(blob)await db.savePhoto({itemId,blob,width:0,height:0,bytes:blob.size,createdAt:new Date().toISOString()});
-  }
+  const blobs=[];
+  for(const file of files)blobs.push(...(file.type.startsWith('video/')?await videoFrames(file):[await imageBlob(file)]).filter(Boolean));
+  const saved=[];
+  try{for(const blob of blobs)saved.push(await db.savePhoto({itemId,blob,width:0,height:0,bytes:blob.size,createdAt:new Date().toISOString()}));}
+  catch(error){await Promise.all(saved.map(p=>db.deletePhoto(p.id).catch(()=>{})));throw error;}
 }
 async function download(value,name,type){
   const blob=value instanceof Blob?value:new Blob([value],{type});
