@@ -1,0 +1,21 @@
+name: Verify source
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  syntax-and-manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check JavaScript modules
+        run: |
+          for file in src/app.js src/store.js src/export.js api/describe.js sw.js; do
+            node --check --input-type=module < "$file"
+          done
+      - name: Validate manifests and required assets
+        run: |
+          node -e "const fs=require('fs'); const manifest=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8')); JSON.parse(fs.readFileSync('vercel.json','utf8')); for (const name of ['index.html','styles.css','icon.svg','src/app.js','src/store.js','src/export.js']) if(!fs.existsSync(name)) throw Error(name+' missing'); if(!manifest.icons.length) throw Error('PWA icon missing')"
