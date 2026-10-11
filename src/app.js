@@ -211,15 +211,15 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.modal
 root.addEventListener('input',ev=>{if(ev.target.id==='search'&&!ev.isComposing){state.query=ev.target.value;const pos=ev.target.selectionStart;inventory();const field=root.querySelector('#search');field?.focus();field?.setSelectionRange(pos,pos);}});
 root.addEventListener('change',async ev=>{
   if(ev.target.dataset.checklist){state.checklist[ev.target.dataset.checklist]=ev.target.checked;await db.setSetting('checklist:'+state.estate.id,state.checklist);return;}
-  if(ev.target.id==='estate-switch'){localStorage.setItem('estate-id',ev.target.value);state.room='all';state.filter='all';state.reviewIndex=0;state.room='all';state.filter='all';state.query='';state.reviewIndex=0;state.lastDecision=null;state.modal=null;state.view='overview';await refresh();}
+  if(ev.target.id==='estate-switch'){localStorage.setItem('estate-id',ev.target.value);state.room='all';state.filter='all';state.query='';state.reviewIndex=0;state.lastDecision=null;state.modal=null;state.view='overview';await refresh();}
   if(ev.target.id==='room-filter'){state.room=ev.target.value;render();}
   if(ev.target.id==='status-filter'){state.filter=ev.target.value;render();}
-  if(ev.target.id==='restore-input'&&ev.target.files[0]){try{const imported=await importBackup(ev.target.files[0],{onWarning:message=>say(message)});localStorage.setItem('estate-id',imported.id);state.room='all';state.filter='all';state.view='overview';state.modal=null;await refresh();say('Backup restored.');}catch(e){say('Restore failed: '+e.message);}finally{ev.target.value='';}}
+  if(ev.target.id==='restore-input'&&ev.target.files[0]){try{const imported=await importBackup(ev.target.files[0],{onWarning:message=>say(message)});localStorage.setItem('estate-id',imported.id);state.room='all';state.filter='all';state.query='';state.reviewIndex=0;state.lastDecision=null;state.view='overview';state.modal=null;await refresh();say('Backup restored.');}catch(e){say('Restore failed: '+e.message);}finally{ev.target.value='';}}
 });
 root.addEventListener('submit',async ev=>{
   ev.preventDefault();const form=ev.target, f=new FormData(form);const submitButton=form.querySelector('button[type="submit"],button:not([type])');if(submitButton?.disabled)return;if(submitButton)submitButton.disabled=true;
   try {
-    if(form.id==='estate-form'){const e=await db.saveEstate({name:String(f.get('name')).trim(),executorName:String(f.get('executorName')||'').trim()});localStorage.setItem('estate-id',e.id);state.modal=null;state.view='overview';await refresh();}
+    if(form.id==='estate-form'){const e=await db.saveEstate({name:String(f.get('name')).trim(),executorName:String(f.get('executorName')||'').trim()});localStorage.setItem('estate-id',e.id);state.room='all';state.filter='all';state.query='';state.reviewIndex=0;state.lastDecision=null;state.modal=null;state.view='overview';await refresh();}
     if(form.id==='room-form'){await db.saveRoom({estateId:state.estate.id,name:String(f.get('name')).trim()});state.modal=null;await refresh();}
     if(form.id==='person-form'){await db.savePerson({estateId:state.estate.id,name:String(f.get('name')).trim(),relation:String(f.get('relation')||'').trim()});state.modal=null;await refresh();}
     if(form.id==='item-form'){
