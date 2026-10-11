@@ -80,6 +80,8 @@ function parseDescription(text) {
     markings: clean(raw.markings, 300),
     confidence: ['low', 'medium', 'high'].includes(String(raw.confidence).toLowerCase()) ? String(raw.confidence).toLowerCase() : 'low'
   };
+  const prose = [result.title, result.category, result.description, result.markings].join(' ');
+  if (/(?:[$£€]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|dollars?|euros?|pounds?)\b|\b(?:worth|valued|valuation|appraised|authentic|genuine)\b)/i.test(prose)) return null;
   return result.title && result.description ? result : null;
 }
 
