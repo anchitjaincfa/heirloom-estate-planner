@@ -189,7 +189,7 @@ export const listPhotos = itemId => list('photos', 'itemId', requireId(itemId, '
 export async function savePhoto(partial) {
   requireObject(partial);
   if (!(partial.blob instanceof Blob)) throw new TypeError('Photo blob must be a Blob');
-  if (!/^image\/(jpeg|png|webp|gif|heic|avif)$/i.test(partial.blob.type)) throw new TypeError('Unsupported image type');
+  if (!/^image\/(jpeg|png|webp|gif|heic|heif|bmp|avif)$/i.test(partial.blob.type)) throw new TypeError('Unsupported image type');
   return save('photos', partial, ['itemId']);
 }
 export const deletePhoto = id => remove('photos', id);
