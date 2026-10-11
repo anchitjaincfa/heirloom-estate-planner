@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_BYTES = 3 * 1024 * 1024;
 const GATEWAY_URL = 'https://ai-gateway.vercel.sh/v1/chat/completions';
-const MODEL = 'anthropic/claude-sonnet-4.5';
+const MODEL = 'openai/gpt-4.1-mini';
 
 function send(res, status, value) {
   res.setHeader('Cache-Control', 'no-store');
