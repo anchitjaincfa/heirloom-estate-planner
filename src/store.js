@@ -83,7 +83,7 @@ async function list(name, index, value) {
 async function save(name, partial, required = []) {
   requireObject(partial);
   const db = await init();
-  const tx = db.transaction(name, 'readwrite');
+  const tx = db.transaction(TABLES.filter(table => table !== 'settings'), 'readwrite');
   const done = transactionDone(tx);
   try {
     const store = tx.objectStore(name);
@@ -91,6 +91,30 @@ async function save(name, partial, required = []) {
     const previous = await requestResult(store.get(id));
     const record = { ...previous, ...partial, id, createdAt: previous?.createdAt || partial.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
     for (const key of required) requireId(record[key], key);
+    const get = (table, key) => requestResult(tx.objectStore(table).get(key));
+    if (record.estateId && name !== 'estates' && !(await get('estates', record.estateId))) throw new Error('Estate not found');
+    if (name === 'items' && record.roomId) {
+      const room = await get('rooms', record.roomId);
+      if (!room || room.estateId !== record.estateId) throw new Error('Room does not belong to this estate');
+    }
+    if (name === 'photos' || name === 'claims') {
+      const item = await get('items', record.itemId);
+      if (!item) throw new Error('Item not found');
+      if (name === 'claims' && record.personId) {
+        const person = await get('people', record.personId);
+        if (!person || person.estateId !== item.estateId) throw new Error('Claimant does not belong to this estate');
+      }
+    }
+    if (name === 'events') {
+      if (record.itemId) {
+        const item = await get('items', record.itemId);
+        if (!item || item.estateId !== record.estateId) throw new Error('Event item does not belong to this estate');
+      }
+      if (record.personId) {
+        const person = await get('people', record.personId);
+        if (!person || person.estateId !== record.estateId) throw new Error('Event person does not belong to this estate');
+      }
+    }
     await requestResult(store.put(record));
     await done;
     return record;
@@ -165,6 +189,7 @@ export const listPhotos = itemId => list('photos', 'itemId', requireId(itemId, '
 export async function savePhoto(partial) {
   requireObject(partial);
   if (!(partial.blob instanceof Blob)) throw new TypeError('Photo blob must be a Blob');
+  if (!/^image\/(jpeg|png|webp|gif|heic|avif)$/i.test(partial.blob.type)) throw new TypeError('Unsupported image type');
   return save('photos', partial, ['itemId']);
 }
 export const deletePhoto = id => remove('photos', id);
@@ -172,7 +197,25 @@ export const listPeople = estateId => list('people', 'estateId', requireId(estat
 export const savePerson = partial => save('people', partial, ['estateId']);
 export const listClaims = itemId => list('claims', 'itemId', requireId(itemId, 'itemId'));
 export const saveClaim = partial => save('claims', partial, ['itemId']);
-export const deletePerson = id => remove('people', id);
+export async function deletePerson(id) {
+  requireId(id, 'id');
+  const db = await init();
+  const tx = db.transaction(['people', 'claims', 'events'], 'readwrite');
+  const done = transactionDone(tx);
+  try {
+    for (const table of ['claims', 'events']) {
+      const store = tx.objectStore(table);
+      const linked = await requestResult(store.index('personId').getAll(id));
+      for (const record of linked) store.put({ ...record, personId: null, updatedAt: new Date().toISOString() });
+    }
+    tx.objectStore('people').delete(id);
+    await done;
+  } catch (error) {
+    try { tx.abort(); } catch {}
+    await done.catch(() => {});
+    throw error;
+  }
+}
 export const deleteClaim = id => remove('claims', id);
 export const deleteEvent = id => remove('events', id);
 export const listEvents = estateId => list('events', 'estateId', requireId(estateId, 'estateId'));
