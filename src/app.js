@@ -131,7 +131,7 @@ async function imageBlob(file) {
   canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close?.();
   return new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.78));
 }
-async function describeBlob(blob){if(!state.aiToken)state.aiToken=prompt('Enter the owner AI access token for this session:')||'';if(!state.aiToken)throw Error('AI token is required.');if(blob.size>2097152)throw Error('Photo is too large for AI.');const image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)});const response=await fetch('/api/describe',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.aiToken},body:JSON.stringify({image})});if(!response.ok)throw Error('AI suggestions unavailable ('+response.status+').');return response.json();}
+async function describeBlob(blob){if(!state.aiToken)state.aiToken=prompt('Enter the owner AI access token for this session:')||'';if(!state.aiToken)throw Error('AI token is required.');if(blob.size>2097152)throw Error('Photo is too large for AI.');const image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob)});const response=await fetch('/api/describe',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.aiToken},body:JSON.stringify({image})});if(response.status===401||response.status===403)state.aiToken='';if(!response.ok)throw Error('AI suggestions unavailable ('+response.status+').');return response.json();}
 async function videoFrames(file) {
   if(file.size>150*1024*1024)throw Error('Video is too large. Try a clip under 60 seconds.');
   const video=document.createElement('video');video.preload='metadata';video.muted=true;video.src=URL.createObjectURL(file);
@@ -193,13 +193,13 @@ root.addEventListener('click',async ev=>{
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.modal){state.modal=null;render();root.querySelector('#main-content')?.focus();}});
 root.addEventListener('input',ev=>{if(ev.target.id==='search'&&!ev.isComposing){state.query=ev.target.value;const pos=ev.target.selectionStart;inventory();const field=root.querySelector('#search');field?.focus();field?.setSelectionRange(pos,pos);}});
 root.addEventListener('change',async ev=>{
-  if(ev.target.id==='estate-switch'){localStorage.setItem('estate-id',ev.target.value);state.room='all';state.filter='all';state.reviewIndex=0;state.modal=null;state.view='overview';await refresh();}
+  if(ev.target.id==='estate-switch'){localStorage.setItem('estate-id',ev.target.value);state.room='all';state.filter='all';state.reviewIndex=0;state.room='all';state.filter='all';state.query='';state.reviewIndex=0;state.modal=null;state.view='overview';await refresh();}
   if(ev.target.id==='room-filter'){state.room=ev.target.value;render();}
   if(ev.target.id==='status-filter'){state.filter=ev.target.value;render();}
   if(ev.target.id==='restore-input'&&ev.target.files[0]){try{const imported=await importBackup(ev.target.files[0],{onWarning:message=>say(message)});localStorage.setItem('estate-id',imported.id);state.room='all';state.filter='all';state.view='overview';state.modal=null;await refresh();say('Backup restored.');}catch(e){say('Restore failed: '+e.message);}finally{ev.target.value='';}}
 });
 root.addEventListener('submit',async ev=>{
-  ev.preventDefault();const form=ev.target, f=new FormData(form);
+  ev.preventDefault();const form=ev.target, f=new FormData(form);const submitButton=form.querySelector('button[type="submit"],button:not([type])');if(submitButton?.disabled)return;if(submitButton)submitButton.disabled=true;
   try {
     if(form.id==='estate-form'){const e=await db.saveEstate({name:String(f.get('name')).trim(),executorName:String(f.get('executorName')||'').trim()});localStorage.setItem('estate-id',e.id);state.modal=null;state.view='overview';await refresh();}
     if(form.id==='room-form'){await db.saveRoom({estateId:state.estate.id,name:String(f.get('name')).trim()});state.modal=null;await refresh();}
@@ -219,7 +219,7 @@ root.addEventListener('submit',async ev=>{
       await db.saveItem({...item,comps});await recordEvent('Comparable sale added',item.id,String(f.get('label')).trim());state.modal='detail';await refresh();state.modal='detail';render();
     }
     if(form.id==='claim-form'){await db.saveClaim({itemId:state.selected,personId:String(f.get('personId')),note:String(f.get('note')).trim(),estateId:state.estate.id});await recordEvent('Family wish added',state.selected,'A family member recorded a wish');state.modal='detail';render();}
-  } catch(e){say(e.message||'Something went wrong. Please try again.');form.querySelector('button[type="submit"],button:not([type])')?.removeAttribute('disabled');}
+  } catch(e){say(e.message||'Something went wrong. Please try again.');}finally{if(submitButton)submitButton.disabled=false;}
 });
 async function init(){
   try {await db.init();await refresh();if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});navigator.storage?.persist?.();
